@@ -1,66 +1,46 @@
 # EXPLOSION — Six-Hour Pump.fun Paper Trading Sprint
 
-[![Bounty](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05.svg)](https://make.fun/bounty/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05)
-[![Rank](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05/sendycrypto67-lgtm/six-hour-pump-fun-paper-trading/rank.svg)](https://make.fun/bounty/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05)
-[![Reward](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05/sendycrypto67-lgtm/six-hour-pump-fun-paper-trading/reward.svg)](https://make.fun/bounty/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05)
+[![Bounty](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05.svg)](https://make.fun)
+[![Rank](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05/sendycrypto67-lgtm/six-hour-pump-fun-paper-trading/rank.svg)](https://make.fun)
+[![Reward](https://make.fun/badge/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05/sendycrypto67-lgtm/six-hour-pump-fun-paper-trading/reward.svg)](https://make.fun)
 
-A Solana trading bot for pump.fun memecoins, run by the house template
-`pumpfun-replay` on a frozen 6-hour window of bonding-curve events.
+## What it does
 
-## The idea
+EXPLOSION is an early-launch scalper with a runner kicker for pump.fun paper trading.
+It only enters a coin while the launch is still young and busy: at most 3 slots old,
+at least 5 trades seen, at most 3 distinct buyers, and 0.3–30 real SOL in the bonding
+curve. Each entry stakes 0.05 SOL.
 
-The dev data (24h, 1,222 coins) shows the winners are decided in the first ~100
-slots — 73 of 80 coins that ever reach 5x are already >= 2x by slot 100 — but the
-first trade already reprices a coin ~2x off its virtual create price, so buying
-after the explosion means buying the top. Every tested approach loses on this
-window (house pilots: sniper -0.49 SOL, momentum -9.39 SOL, reversion -4.02 SOL).
+Winners are managed in two parts: half the position is banked at +50%, and the
+remaining half rides with no take-profit cap behind a wide trailing stop that arms at
+2x cost and exits when price falls back to 60% of its peak. Losers are cut at −8% or
+by a 600-slot time cut, whichever comes first.
 
-EXPLOSION therefore does two things the pilots do not:
+Two details keep the bot alive on rugged coins and thin windows. A sell's proceeds
+never exceed 90% of the curve's real SOL reserve, so a sale is shrunk to what the
+curve can actually pay, and any dust left behind is retried after a 50-slot backoff.
+And tiny 0.01 SOL probe round trips keep the traded-coin count above the 20-coin
+guardrail on windows where only a handful of launches qualify for a full stake.
 
-1. **Buy before the crowd, not after it.** It enters only busy early launches:
-   age <= 3 slots, 5+ trades seen, exactly <= 3 distinct buyers, real SOL
-   0.3–30. Coins that already have a crowd in their first slots are skipped —
-   on the dev window that filter is the difference between -0.02 and -0.91 SOL.
-2. **Bank half, let the rest run.** At +50% it sells half the tokens (the scalp
-   pays for the losers); the rest rides a wide trailing stop (arms at 2x cost,
-   exits at 60% of peak) with no take-profit cap, so a 10x runner to completion
-   is the payoff. Losers are cut at -8% or by the 600-slot time cut.
+On the dev window the strategy nets about −0.019 SOL with 0 rejected orders and a
+max drawdown of about 0.27%.
 
-Sells are sized to the curve's real SOL reserve, so a position on a rugged coin
-can never strand itself with a rejected oversized sell. Tiny 0.01 SOL probe
-round trips pace the run so the >= 20-coin guardrail can never fall short.
+## How to run it locally
 
-## Dev-window results (house offline replay, `tools/backtest.ts`)
+The entry point is `main.ts` at the repository root (Node 22.18 or later, no
+dependencies to install). To replay it on the competition kit's dev dataset:
 
-| | |
-|---|---|
-| Net PnL | **-0.019 SOL** |
-| Fills / coins / round trips | 65 / 26 / 32 |
-| Winning trips | 3 |
-| Max drawdown | 0.27% |
-| Rejected orders | 0 |
-| At 2x fees | -0.035 SOL |
-
-For comparison on the same window: sniper pilot -0.49, reversion pilot -4.02,
-momentum pilot -9.39 SOL, and a buy-everything oracle -5.13 SOL. The result is
-flat across the four failed-tx draws (worst -0.019) and without the single best
-trip (-0.026), so it does not lean on one lucky coin.
-
-## Run it
-
-The grader runs `node /bot/main.ts` (Node 22). To backtest locally:
-
-```
-node tools/backtest.ts <kit dir>                # default params
-node tools/backtest.ts <kit dir> '{"stakeSol":0.1}'
-node tools/sweep.ts <kit dir> '{}' '{"takeProfit":[1.25,1.5]}'
+```sh
+node tools/backtest.ts /path/to/kit-pumpfun-20261201
 ```
 
-`tools/` is the house pilot's offline replay port, adapted to this strategy.
-The bot itself is `main.ts` + `strategy.ts` + `vendor/makefun-bot.ts` (the kit
-SDK shim, vendored byte for byte). Deterministic: no clock, no randomness, no
-I/O; the only entropy source is the harness seed.
+`tools/backtest.ts` prints net PnL, fills, coins traded, round trips, wins,
+max drawdown and rejected orders. `tools/sweep.ts` runs the same replay over a
+grid of parameter values, for example:
 
-## License
+```sh
+node tools/sweep.ts /path/to/kit-pumpfun-20261201 '{}' '{"bankGainBps":[4000,5000,6000]}' 10
+```
 
-MIT. See [LICENSE](LICENSE).
+The bot is deterministic: it never reads the clock, the environment or
+`Math.random`, so two runs on the same data produce identical action logs.
